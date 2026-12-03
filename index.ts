@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 
 const PROVIDER = "openai-codex";
@@ -148,14 +148,6 @@ function applyToModel(model: Model | undefined, enabled: boolean, previous?: Pre
 	return true;
 }
 
-function setStatus(ctx: ExtensionContext, enabled: boolean): void {
-	try {
-		ctx.ui.setStatus(PLUGIN_ID, enabled ? "1M ctx: on" : undefined);
-	} catch {
-		// UI is unavailable in print/JSON mode.
-	}
-}
-
 function describe(enabled: boolean): string {
 	return enabled
 		? `1M context ON: GPT-6.2 Astra/Sol = ${ONE_MILLION.toLocaleString("en-US")} tokens`
@@ -174,13 +166,11 @@ export default function (pi: ExtensionAPI) {
 			applyOverrides(true, state.previous);
 			applyToModel(ctx.model, true);
 		}
-		setStatus(ctx, state.enabled);
 	});
 
 	pi.on("model_select", async (event, ctx) => {
 		if (state.enabled) applyToModel(event.model, true);
 		else applyToModel(event.model, false, state.previous);
-		setStatus(ctx, state.enabled);
 	});
 
 	pi.registerCommand("1m", {
@@ -195,7 +185,6 @@ export default function (pi: ExtensionAPI) {
 
 			if (arg === "status") {
 				ctx.ui.notify(describe(state.enabled), "info");
-				setStatus(ctx, state.enabled);
 				return;
 			}
 
@@ -208,7 +197,6 @@ export default function (pi: ExtensionAPI) {
 
 			if (next === state.enabled) {
 				ctx.ui.notify(`${describe(next)} (already ${next ? "on" : "off"})`, "info");
-				setStatus(ctx, next);
 				return;
 			}
 
@@ -218,7 +206,6 @@ export default function (pi: ExtensionAPI) {
 				state = { enabled: true, previous };
 				writeState(state);
 				const applied = applyToModel(ctx.model, true);
-				setStatus(ctx, true);
 				ctx.ui.notify(
 					`${describe(true)}.${wroteModels ? " models.json updated." : ""}` +
 						`${applied ? " Current session updated." : " Switch to a GPT-6.2 model to use it."}`,
@@ -230,7 +217,6 @@ export default function (pi: ExtensionAPI) {
 				state = { enabled: false };
 				writeState(state);
 				const applied = applyToModel(ctx.model, false, previous);
-				setStatus(ctx, false);
 				ctx.ui.notify(
 					`${describe(false)}.${wroteModels ? " models.json restored." : ""}` +
 						`${applied ? " Current session updated." : ""}`,

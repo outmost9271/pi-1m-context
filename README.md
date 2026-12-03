@@ -30,8 +30,6 @@ pi -e git:github.com/outmost9271/pi-1m-context
 /1m status     show the current state
 ```
 
-While enabled, the footer shows `1M ctx: on`.
-
 ## What it changes
 
 1. **`<agent-dir>/extensions/pi-1m-context/config.json`** — switch state and the values that were present before enabling.

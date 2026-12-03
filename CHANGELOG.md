@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1] - 2026-12-03
+
+- Removed the `1M ctx: on` footer status. The switch now only reports through
+  `/1m` notifications.
+
 ## [0.1.0] - 2026-12-03
 
 - Initial release.
