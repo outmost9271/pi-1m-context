@@ -1,0 +1,17 @@
+{
+  "name": "pi-1m-context",
+  "version": "0.1.0",
+  "description": "Toggle the 1M context window for GPT-6.2 Astra and Sol on the ChatGPT/Codex subscription channel",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "context-window",
+    "codex"
+  ],
+  "license": "MIT",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}
