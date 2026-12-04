@@ -46,7 +46,7 @@ function setup(t, model = { id: "gpt-6.2-sol", provider: "openai-codex", context
     model, read, write, notices,
     start: () => events.get("session_start")({}, ctx),
     select: (selected) => events.get("model_select")({ model: selected }, ctx),
-    run: (args) => commands.get("1m").handler(args, ctx),
+    run: (args, name = "longctx") => commands.get(name).handler(args, ctx),
     overrides: () => read("models").providers["openai-codex"].modelOverrides,
   };
 }
@@ -77,6 +77,18 @@ test("sets only the eight subscription models and restores defaults after toggli
     await app.select(model);
     assert.equal(model.contextWindow, defaults[model.id]);
   }
+});
+
+test("shares state between /longctx and its /1m compatibility alias", async (t) => {
+  const app = setup(t);
+  await app.run("on", "1m");
+  await app.run("status");
+  assert.match(app.notices.at(-1), /ON/);
+  await app.run("off");
+  await app.run("status", "1m");
+  assert.match(app.notices.at(-1), /OFF/);
+  await app.run("invalid");
+  assert.match(app.notices.at(-1), /Usage: \/longctx/);
 });
 
 test("migrates a v0.1.1 enabled config without losing existing restore points", async (t) => {

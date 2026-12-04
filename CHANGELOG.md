@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.1] - 2026-12-04
+
+- Use `/longctx` as the primary command and keep `/1m` as a compatibility alias.
+
 ## [0.2.0] - 2026-12-04
 
 - Align extended context with the official Codex CLI 0.174.0 catalog ceiling of

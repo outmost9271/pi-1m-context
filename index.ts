@@ -188,7 +188,7 @@ export default function (pi: ExtensionAPI) {
 		applyToModel(event.model, readState().enabled);
 	});
 
-	pi.registerCommand("1m", {
+	const command = {
 		description: "Toggle extended context for supported Codex subscription models (872,000 tokens)",
 		getArgumentCompletions: (prefix) =>
 			["on", "off", "status"]
@@ -204,7 +204,7 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (arg && arg !== "on" && arg !== "off" && arg !== "toggle") {
-				ctx.ui.notify("Usage: /1m [on|off|status]", "error");
+				ctx.ui.notify("Usage: /longctx [on|off|status]", "error");
 				return;
 			}
 
@@ -229,5 +229,8 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify(`${describe(false)}.${applied ? " Current session updated." : ""}`, "info");
 			}
 		},
-	});
+	} satisfies Parameters<ExtensionAPI["registerCommand"]>[1];
+
+	pi.registerCommand("longctx", command);
+	pi.registerCommand("1m", { ...command, description: "Compatibility alias for /longctx" });
 }

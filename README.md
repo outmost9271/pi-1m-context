@@ -1,8 +1,8 @@
 # pi-1m-context
 
-A [Pi](https://pi.dev) extension for extended context on the ChatGPT subscription channel (`openai-codex`). The historical `/1m` command is unchanged, but now uses the **872,000-token configurable ceiling** from the [official Codex CLI 0.174.0 catalog](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/models-manager/models.json), not the 1,050,000-token OpenAI API specification.
+A [Pi](https://pi.dev) extension for extended context on the ChatGPT subscription channel (`openai-codex`). The `/longctx` command uses the **872,000-token configurable ceiling** from the [official Codex CLI 0.174.0 catalog](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/models-manager/models.json), not the 1,050,000-token OpenAI API specification.
 
-| Model | Codex default | `/1m on` |
+| Model | Codex default | `/longctx on` |
 |---|---:|---:|
 | `gpt-6.2-sol` | 500,000 | 872,000 |
 | `gpt-6.2-astra` | 272,000 | 872,000 |
@@ -27,13 +27,15 @@ Restart Pi or run `/reload` after updating. Existing enabled installs migrate au
 ## Usage
 
 ```text
-/1m            toggle
-/1m on         enable the extended window
-/1m off        restore previous overrides or Codex defaults
-/1m status     show the current state
+/longctx            toggle
+/longctx on         enable the extended window
+/longctx off        restore previous overrides or Codex defaults
+/longctx status     show the current state
 ```
 
-Off is the default. The extension saves the switch and previous values in `<agent-dir>/extensions/pi-1m-context/config.json`, synchronizes `providers.openai-codex.modelOverrides` in `<agent-dir>/models.json`, and updates the active model immediately. `<agent-dir>` is `$PI_CODING_AGENT_DIR` when set, otherwise `~/.pi/agent`. Run `/1m off` before uninstalling to restore the previous values.
+`/1m` remains a compatibility alias.
+
+Off is the default. The extension saves the switch and previous values in `<agent-dir>/extensions/pi-1m-context/config.json`, synchronizes `providers.openai-codex.modelOverrides` in `<agent-dir>/models.json`, and updates the active model immediately. `<agent-dir>` is `$PI_CODING_AGENT_DIR` when set, otherwise `~/.pi/agent`. Run `/longctx off` before uninstalling to restore the previous values.
 
 872,000 is Pi's configured model window, not a guarantee that a request of that size will succeed. The official Codex client also reserves headroom when computing its own usable budget; this extension does not make Pi use Codex's budgeting algorithm. Larger requests can use more of your subscription allowance.
 
