@@ -1,11 +1,10 @@
 /**
  * pi-1m-context
  *
- * Toggle the 1M context window for GPT-6.2 Astra and GPT-6.2 Sol on the
- * ChatGPT/Codex subscription channel.
+ * Toggle the extended context window for ChatGPT subscription models.
  *
- * On:  both models use the highest window the API spec advertises (1,050,000).
- * Off: Astra returns to 272,000 and Sol to 500,000 (the Codex defaults).
+ * On:  use the official Codex CLI catalog's configurable ceiling (872,000).
+ * Off: restore the previous overrides or the per-model Codex defaults.
  *
  * The switch is persisted in <agent-dir>/extensions/pi-1m-context/config.json.
  * `models.json` overrides are kept in sync so new sessions, `pi --list-models`,
@@ -20,13 +19,20 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 
 const PROVIDER = "openai-codex";
-const ONE_MILLION = 1_050_000;
+const CODEX_MAX_WINDOW = 872_000;
 const PLUGIN_ID = "pi-1m-context";
 
-/** Official Codex defaults for the two 1M-capable models. */
+// Defaults from the official Codex CLI 0.174.0 catalog. Exclude retired
+// subscription models and internal slugs, even if present in the catalog.
 const TARGETS = {
-	"gpt-6.2-astra": 272_000,
 	"gpt-6.2-sol": 500_000,
+	"gpt-6.2-astra": 272_000,
+	"gpt-6.1-terra": 500_000,
+	"gpt-6.1-sol": 500_000,
+	"gpt-6-astra": 272_000,
+	"gpt-6-sol": 272_000,
+	"gpt-6-luna": 272_000,
+	"gpt-5.6-luna": 272_000,
 } as const;
 
 type TargetId = keyof typeof TARGETS;
@@ -85,103 +91,112 @@ function targetIds(): TargetId[] {
 	return Object.keys(TARGETS) as TargetId[];
 }
 
-function codexOverrides(doc: ModelsDoc | undefined): Record<string, Record<string, unknown>> | undefined {
-	return doc?.providers?.[PROVIDER]?.modelOverrides;
-}
-
-/** Read the current override values so "off" restores what was there before. */
-function capturePrevious(): Previous {
-	const overrides = codexOverrides(readJson<ModelsDoc>(modelsFile())) ?? {};
-	const previous: Previous = {};
-	for (const id of targetIds()) {
-		const value = overrides[id]?.contextWindow;
-		previous[id] = typeof value === "number" ? value : null;
+function readModels(): ModelsDoc {
+	try {
+		return JSON.parse(fs.readFileSync(modelsFile(), "utf8")) as ModelsDoc;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+		throw error;
 	}
-	return previous;
 }
 
-/** Persist the window into models.json. Returns true when the file changed. */
-function applyOverrides(enabled: boolean, previous?: Previous): boolean {
-	const doc = readJson<ModelsDoc>(modelsFile());
-	const overrides = codexOverrides(doc);
-	if (!doc || !overrides) return false;
+function codexOverrides(doc: ModelsDoc) {
+	return doc.providers?.[PROVIDER]?.modelOverrides;
+}
 
+function contextOverride(doc: ModelsDoc, id: TargetId): number | undefined {
+	const value = codexOverrides(doc)?.[id]?.contextWindow;
+	return typeof value === "number" ? value : undefined;
+}
+
+/** Save missing restore values before writing an override, including on upgrades. */
+function enable(): boolean {
+	const state = readState();
+	const doc = readModels();
+	const previous = state.enabled ? { ...state.previous } : {};
+	let saveState = !state.enabled;
+	for (const id of targetIds()) {
+		if (Object.hasOwn(previous, id)) continue;
+		previous[id] = contextOverride(doc, id) ?? null;
+		saveState = true;
+	}
+	if (saveState) writeState({ enabled: true, previous });
+
+	const provider = ((doc.providers ??= {})[PROVIDER] ??= {});
+	const overrides = (provider.modelOverrides ??= {});
 	let changed = false;
 	for (const id of targetIds()) {
-		const entry = overrides[id];
-		if (!entry) continue;
-
-		if (enabled) {
-			if (entry.contextWindow !== ONE_MILLION) {
-				entry.contextWindow = ONE_MILLION;
-				changed = true;
-			}
-			continue;
-		}
-
-		const previousValue = previous?.[id];
-		if (typeof previousValue === "number") {
-			if (entry.contextWindow !== previousValue) {
-				entry.contextWindow = previousValue;
-				changed = true;
-			}
-		} else if ("contextWindow" in entry) {
-			delete entry.contextWindow;
-			changed = true;
-		}
+		const entry = (overrides[id] ??= {});
+		if (entry.contextWindow === CODEX_MAX_WINDOW) continue;
+		entry.contextWindow = CODEX_MAX_WINDOW;
+		changed = true;
 	}
-
 	if (changed) writeJson(modelsFile(), doc);
 	return changed;
 }
 
-/** Update the live model object so the current session reacts without a restart. */
-function applyToModel(model: Model | undefined, enabled: boolean, previous?: Previous): boolean {
-	if (!model || model.provider !== PROVIDER || !isTarget(model.id)) return false;
-	if (enabled) {
-		(model as { contextWindow: number }).contextWindow = ONE_MILLION;
-		return true;
+function disable(previous: Previous = {}): ModelsDoc {
+	const doc = readModels();
+	const overrides = codexOverrides(doc);
+	let changed = false;
+	if (overrides) {
+		for (const id of targetIds()) {
+			if (!Object.hasOwn(previous, id)) continue;
+			const value = previous[id];
+			if (typeof value === "number") {
+				const entry = (overrides[id] ??= {});
+				if (entry.contextWindow === value) continue;
+				entry.contextWindow = value;
+			} else {
+				const entry = overrides[id];
+				if (!entry || !("contextWindow" in entry)) continue;
+				delete entry.contextWindow;
+				if (Object.keys(entry).length === 0) delete overrides[id];
+			}
+			changed = true;
+		}
 	}
-	const previousValue = previous?.[model.id];
-	(model as { contextWindow: number }).contextWindow =
-		typeof previousValue === "number" ? previousValue : TARGETS[model.id];
+	if (changed) writeJson(modelsFile(), doc);
+	writeState({ enabled: false });
+	return doc;
+}
+
+/** Update the live model; off must also fix models cached during an enabled session. */
+function applyToModel(model: Model | undefined, enabled: boolean, doc?: ModelsDoc): boolean {
+	if (!model || model.provider !== PROVIDER || !isTarget(model.id)) return false;
+	(model as { contextWindow: number }).contextWindow = enabled
+		? CODEX_MAX_WINDOW
+		: contextOverride(doc ?? readModels(), model.id) ?? TARGETS[model.id];
 	return true;
 }
 
 function describe(enabled: boolean): string {
 	return enabled
-		? `1M context ON: GPT-6.2 Astra/Sol = ${ONE_MILLION.toLocaleString("en-US")} tokens`
-		: `1M context OFF: Astra = ${TARGETS["gpt-6.2-astra"].toLocaleString("en-US")}, Sol = ${TARGETS["gpt-6.2-sol"].toLocaleString("en-US")}`;
+		? `Codex extended context ON: ${CODEX_MAX_WINDOW.toLocaleString("en-US")} tokens for ${targetIds().length} models`
+		: "Codex extended context OFF: using previous overrides or Codex defaults";
 }
 
 export default function (pi: ExtensionAPI) {
-	let state = readState();
-
-	// Keep an already-enabled install consistent on startup.
-	if (state.enabled) applyOverrides(true, state.previous);
-
 	pi.on("session_start", async (_event, ctx) => {
-		state = readState();
-		if (state.enabled) {
-			applyOverrides(true, state.previous);
+		if (readState().enabled) {
+			enable();
 			applyToModel(ctx.model, true);
 		}
 	});
 
-	pi.on("model_select", async (event, ctx) => {
-		if (state.enabled) applyToModel(event.model, true);
-		else applyToModel(event.model, false, state.previous);
+	pi.on("model_select", async (event) => {
+		applyToModel(event.model, readState().enabled);
 	});
 
 	pi.registerCommand("1m", {
-		description: "Toggle the 1M context window for GPT-6.2 Astra/Sol",
+		description: "Toggle extended context for supported Codex subscription models (872,000 tokens)",
 		getArgumentCompletions: (prefix) =>
 			["on", "off", "status"]
 				.filter((value) => value.startsWith(prefix))
 				.map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
 			const arg = args.trim().toLowerCase();
-			state = readState();
+			const state = readState();
 
 			if (arg === "status") {
 				ctx.ui.notify(describe(state.enabled), "info");
@@ -201,27 +216,17 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (next) {
-				const previous = capturePrevious();
-				const wroteModels = applyOverrides(true);
-				state = { enabled: true, previous };
-				writeState(state);
+				const wroteModels = enable();
 				const applied = applyToModel(ctx.model, true);
 				ctx.ui.notify(
 					`${describe(true)}.${wroteModels ? " models.json updated." : ""}` +
-						`${applied ? " Current session updated." : " Switch to a GPT-6.2 model to use it."}`,
+						`${applied ? " Current session updated." : " Switch to a supported openai-codex model to use it."}`,
 					"info",
 				);
 			} else {
-				const previous = state.previous;
-				const wroteModels = applyOverrides(false, previous);
-				state = { enabled: false };
-				writeState(state);
-				const applied = applyToModel(ctx.model, false, previous);
-				ctx.ui.notify(
-					`${describe(false)}.${wroteModels ? " models.json restored." : ""}` +
-						`${applied ? " Current session updated." : ""}`,
-					"info",
-				);
+				const doc = disable(state.previous);
+				const applied = applyToModel(ctx.model, false, doc);
+				ctx.ui.notify(`${describe(false)}.${applied ? " Current session updated." : ""}`, "info");
 			}
 		},
 	});

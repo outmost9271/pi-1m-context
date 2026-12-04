@@ -1,7 +1,11 @@
 {
   "name": "pi-1m-context",
-  "version": "0.1.1",
-  "description": "Toggle the 1M context window for GPT-6.2 Astra and Sol on the ChatGPT/Codex subscription channel",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Toggle the official Codex CLI extended context window for ChatGPT subscription models",
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.mjs"
+  },
   "keywords": [
     "pi-package",
     "pi-extension",
